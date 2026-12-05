@@ -119,6 +119,16 @@ select.input{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w
 .av{position:relative}
 .av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .av.lg{width:84px;height:84px;font-size:30px}
+.av-zoom{padding:0;border:0;background:none;border-radius:50%;cursor:zoom-in;flex:none;-webkit-tap-highlight-color:transparent}
+.av-zoom:focus-visible{outline:3px solid var(--hl);outline-offset:3px}
+.fotoview{position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;background:rgba(14,20,44,.86);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:fvFade .18s ease-out}
+.fotoview img{width:min(88vw,52vh);height:min(88vw,52vh);object-fit:cover;border-radius:28px;box-shadow:0 18px 50px rgba(0,0,0,.45);animation:fvZoom .22s cubic-bezier(.2,.8,.2,1)}
+.fotoview .fv-name{color:#fff;font-weight:600;font-size:18px;text-align:center}
+.fotoview .fv-close{position:absolute;top:calc(14px + var(--safe-t, 0px));right:14px;width:46px;height:46px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;display:grid;place-items:center}
+.fotoview .fv-close svg{width:24px;height:24px}
+@keyframes fvFade{from{opacity:0}}
+@keyframes fvZoom{from{transform:scale(.4);opacity:.4}}
+@media (prefers-reduced-motion:reduce){.fotoview,.fotoview img{animation:none}}
 .perms{border:1px solid var(--line);border-radius:16px;padding:12px 14px 6px;margin:14px 0 4px}
 .perms legend{font-weight:600;font-size:14px;color:var(--ink-2,#46507A);padding:0 6px}
 .perm{display:flex;gap:12px;align-items:flex-start;padding:8px 0;cursor:pointer}
@@ -458,7 +468,7 @@ function fotoSrc(url) {
   if (CLOUD && Sync.queue.length) { const op = Sync.queue.find(o => o.t === 'foto' && o.url === url); if (op) return op.data; }
   return url;
 }
-// Recorta al centro (un poco hacia arriba, donde suele estar la cara) y reduce a 400 px en JPEG
+// Recorta al centro (un poco hacia arriba, donde suele estar la cara) y reduce a 640 px en JPEG
 async function prepFoto(file) {
   if (!file || !/^image\//.test(file.type || 'image/')) throw new Error('tipo');
   let src, w, h;
@@ -467,7 +477,7 @@ async function prepFoto(file) {
     src = await new Promise((ok, ko) => { const im = new Image(); im.onload = () => ok(im); im.onerror = ko; im.src = URL.createObjectURL(file); });
     w = src.naturalWidth; h = src.naturalHeight;
   }
-  const side = Math.min(w, h), S = Math.min(400, side);
+  const side = Math.min(w, h), S = Math.min(640, side);
   const sx = (w - side) / 2, sy = (h - side) * 0.3;
   const cv = document.createElement('canvas'); cv.width = cv.height = S;
   const cx = cv.getContext('2d'); cx.imageSmoothingQuality = 'high';
@@ -1224,7 +1234,7 @@ function render() {
   }
   location.hash = '#/inicio';
 }
-window.addEventListener('hashchange', () => { closeSheet(); ui.selJ = null; ui.selC = null; render(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { closeSheet(); closeFoto(true); ui.selJ = null; ui.selC = null; render(); window.scrollTo(0, 0); });
 const setView = html => { $('#view').innerHTML = html; };
 const topbar = (title, sub = '', left = '', right = '') => `<header class="top">${left}<h1>${title}${sub ? `<span class="sub">${sub}</span>` : ''}</h1>${right}</header>`;
 const backBtn = href => `<a class="icon-btn" href="${href}" aria-label="Volver">${ic('back')}</a>`;
@@ -1510,7 +1520,7 @@ function viewStudent(id) {
     </div>` : '';
 
   setView(topbar('', '', backBtn('#/jovenes'), `<button class="icon-btn" data-act="editStudent" data-id="${s.id}" aria-label="Editar datos">${ic('edit')}</button>`) + `
-    <div class="profile">${avatar(s, 'lg')}<div><h2>${esc(fullName(s))}</h2>
+    <div class="profile">${fotoSrc(s.foto) ? `<button class="av-zoom" data-act="verFoto" data-id="${s.id}" aria-label="Ver foto de ${esc(fullName(s))} en grande">${avatar(s, 'lg')}</button>` : avatar(s, 'lg')}<div><h2>${esc(fullName(s))}</h2>
       <p class="muted">${[a ? `${a} años` : '', s.curso ? `Curso ${esc(s.curso)}` : '', s.acudiente ? `Acudiente: ${esc(s.acudiente)}` : ''].filter(Boolean).join('. ')}</p>
       <div style="margin-top:8px">${s.placeholder ? '' : badge(p.estado)}</div></div></div>
     ${(wa || tel) ? `<div class="row-btns" style="margin-top:16px">${wa ? `<a class="btn ghost" href="${wa}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a>` : ''}${tel ? `<a class="btn ghost" href="tel:${esc(tel)}">${ic('phone')}Llamar</a>` : ''}</div>` : ''}
@@ -2579,6 +2589,13 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet()
 /* =========================================================
    Acciones (delegación de eventos)
    ========================================================= */
+function closeFoto(fromPop) {
+  const ov = document.getElementById('fotoview'); if (!ov) return;
+  const back = ov._back; ov.remove(); if (back && document.contains(back)) back.focus();
+  if (fromPop !== true && history.state && history.state.pulsoFoto) history.back();
+}
+window.addEventListener('popstate', () => closeFoto(true));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeFoto(); });
 function archiveFlow(ids, on) {
   if (!Auth.can('archivar') || !ids.length) return;
   if (!archOK()) {
@@ -2674,6 +2691,20 @@ const ACT = {
   unarchSelC: () => archiveFlow([...(ui.selC || [])], false),
   archOne: el => archiveFlow([el.dataset.id], true),
   unarchOne: el => archiveFlow([el.dataset.id], false),
+  verFoto: el => {
+    const s = DB.student(el.dataset.id), img = el.querySelector('img');
+    if (!s || !img) return;
+    closeFoto();
+    const ov = document.createElement('div');
+    ov.className = 'fotoview'; ov.id = 'fotoview';
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Foto de ' + fullName(s));
+    ov.innerHTML = `<button class="fv-close" aria-label="Cerrar foto">${ic('x')}</button><img src="${esc(img.src)}" alt="Foto de ${esc(fullName(s))}"><div class="fv-name">${esc(fullName(s))}</div>`;
+    ov.addEventListener('click', () => closeFoto());
+    document.body.appendChild(ov); ov.querySelector('.fv-close').focus();
+    ov._back = el;
+    // el botón "atrás" del celular cierra la foto sin salir del perfil
+    try { history.pushState({pulsoFoto: 1}, '', location.href); } catch (e) {}
+  },
   usoRefresh: () => { ls.set('pulso.gh', null); usoState.gh = null; viewUso(true); },
   periodo: el => { ui.periodo = el.dataset.v; render(); },
   barTip: el => {
