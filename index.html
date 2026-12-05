@@ -117,12 +117,12 @@ select.input{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w
 /* avatar */
 .av{width:44px;height:44px;border-radius:50%;flex:none;display:grid;place-items:center;font-family:var(--display);font-weight:700;font-size:16px;color:var(--ink);overflow:hidden;background:#DCE3F7}
 .av{position:relative}
-.av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%}
 .av.lg{width:84px;height:84px;font-size:30px}
 .av-zoom{padding:0;border:0;background:none;border-radius:50%;cursor:zoom-in;flex:none;-webkit-tap-highlight-color:transparent}
 .av-zoom:focus-visible{outline:3px solid var(--hl);outline-offset:3px}
 .fotoview{position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;background:rgba(14,20,44,.86);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:fvFade .18s ease-out}
-.fotoview img{width:min(88vw,52vh);height:min(88vw,52vh);object-fit:cover;border-radius:28px;box-shadow:0 18px 50px rgba(0,0,0,.45);animation:fvZoom .22s cubic-bezier(.2,.8,.2,1)}
+.fotoview img{display:block;width:auto;height:auto;max-width:92vw;max-height:72vh;object-fit:contain;border-radius:18px;background:#fff;box-shadow:0 18px 50px rgba(0,0,0,.45);animation:fvZoom .22s cubic-bezier(.2,.8,.2,1)}
 .fotoview .fv-name{color:#fff;font-weight:600;font-size:18px;text-align:center}
 .fotoview .fv-close{position:absolute;top:calc(14px + var(--safe-t, 0px));right:14px;width:46px;height:46px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;display:grid;place-items:center}
 .fotoview .fv-close svg{width:24px;height:24px}
@@ -468,7 +468,8 @@ function fotoSrc(url) {
   if (CLOUD && Sync.queue.length) { const op = Sync.queue.find(o => o.t === 'foto' && o.url === url); if (op) return op.data; }
   return url;
 }
-// Recorta al centro (un poco hacia arriba, donde suele estar la cara) y reduce a 640 px en JPEG
+// Conserva la foto completa, sin recortar y con sus proporciones originales.
+// Solo la reduce si es enorme (lado mayor de 1600 px) para que suba rápido y no llene el plan gratis.
 async function prepFoto(file) {
   if (!file || !/^image\//.test(file.type || 'image/')) throw new Error('tipo');
   let src, w, h;
@@ -477,13 +478,16 @@ async function prepFoto(file) {
     src = await new Promise((ok, ko) => { const im = new Image(); im.onload = () => ok(im); im.onerror = ko; im.src = URL.createObjectURL(file); });
     w = src.naturalWidth; h = src.naturalHeight;
   }
-  const side = Math.min(w, h), S = Math.min(640, side);
-  const sx = (w - side) / 2, sy = (h - side) * 0.3;
-  const cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const k = Math.min(1, 1600 / Math.max(w, h));
+  const W = Math.round(w * k), H = Math.round(h * k);
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const cx = cv.getContext('2d'); cx.imageSmoothingQuality = 'high';
-  cx.drawImage(src, sx, sy, side, side, 0, 0, S, S);
+  cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H);
+  cx.drawImage(src, 0, 0, w, h, 0, 0, W, H);
   if (src.close) src.close();
-  return cv.toDataURL('image/jpeg', 0.82);
+  let out = cv.toDataURL('image/jpeg', 0.86);
+  if (out.length > 1.2e6) out = cv.toDataURL('image/jpeg', 0.72); // límite de 1 MB por foto en Supabase
+  return out;
 }
 const FOTO_BUCKET = 'fotos';
 const fotoPath = url => { const m = String(url || '').match(/\/storage\/v1\/object\/public\/fotos\/(.+)$/); return m ? decodeURIComponent(m[1]) : ''; };
